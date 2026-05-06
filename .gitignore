@@ -1,0 +1,6 @@
+minikube-linux-amd64
+snap/
+__pycache__/
+*.pyc
+venv/
+.env
