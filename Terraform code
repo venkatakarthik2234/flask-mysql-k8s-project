@@ -1,0 +1,287 @@
+ -----------------------------
+# Resource Group
+# -----------------------------
+resource "azurerm_resource_group" "rg" {
+  name     = "MyAppRG"
+  location = "East Asia"
+}
+
+# -----------------------------
+# VNet + Subnets
+# -----------------------------
+resource "azurerm_virtual_network" "vnet" {
+  name                = "MyAppVNet"
+  address_space       = ["10.0.0.0/16"]
+  location            = azurerm_resource_group.rg.location
+  resource_group_name = azurerm_resource_group.rg.name
+}
+
+resource "azurerm_subnet" "public" {
+  name                 = "PublicSubnet"
+  resource_group_name  = azurerm_resource_group.rg.name
+  virtual_network_name = azurerm_virtual_network.vnet.name
+  address_prefixes     = ["10.0.1.0/24"]
+}
+
+resource "azurerm_subnet" "private" {
+  name                 = "PrivateSubnet"
+  resource_group_name  = azurerm_resource_group.rg.name
+  virtual_network_name = azurerm_virtual_network.vnet.name
+  address_prefixes     = ["10.0.2.0/24"]
+}
+
+# -----------------------------
+# VM-App-NSG
+# -----------------------------
+resource "azurerm_network_security_group" "vm_nsg" {
+  name                = "VM-App-NSG"
+  location            = azurerm_resource_group.rg.location
+  resource_group_name = azurerm_resource_group.rg.name
+}
+
+# VM NSG Rules
+resource "azurerm_network_security_rule" "ssh" {
+  name                        = "Allow-SSH"
+  priority                    = 100
+  direction                   = "Inbound"
+  access                      = "Allow"
+  protocol                    = "Tcp"
+  source_port_range           = "*"
+  destination_port_range      = "22"
+  source_address_prefix       = "*"
+  destination_address_prefix  = "*"
+  resource_group_name         = azurerm_resource_group.rg.name
+  network_security_group_name = azurerm_network_security_group.vm_nsg.name
+}
+
+resource "azurerm_network_security_rule" "flask" {
+  name                        = "Allow-Flask"
+  priority                    = 110
+  direction                   = "Inbound"
+  access                      = "Allow"
+  protocol                    = "Tcp"
+  source_port_range           = "*"
+  destination_port_range      = "5000"
+  source_address_prefix       = "*"
+  destination_address_prefix  = "*"
+  resource_group_name         = azurerm_resource_group.rg.name
+  network_security_group_name = azurerm_network_security_group.vm_nsg.name
+}
+
+resource "azurerm_network_security_rule" "java" {
+  name                        = "Allow-Java"
+  priority                    = 120
+  direction                   = "Inbound"
+  access                      = "Allow"
+  protocol                    = "Tcp"
+  source_port_range           = "*"
+  destination_port_range      = "8080"
+  source_address_prefix       = "*"
+  destination_address_prefix  = "*"
+  resource_group_name         = azurerm_resource_group.rg.name
+  network_security_group_name = azurerm_network_security_group.vm_nsg.name
+}
+
+resource "azurerm_network_security_rule" "dotnet" {
+  name                        = "Allow-DotNet"
+  priority                    = 130
+  direction                   = "Inbound"
+  access                      = "Allow"
+  protocol                    = "Tcp"
+  source_port_range           = "*"
+  destination_port_range      = "5001"
+  source_address_prefix       = "*"
+  destination_address_prefix  = "*"
+  resource_group_name         = azurerm_resource_group.rg.name
+  network_security_group_name = azurerm_network_security_group.vm_nsg.name
+}
+
+resource "azurerm_network_security_rule" "http" {
+  name                        = "Allow-HTTP"
+  priority                    = 140
+  direction                   = "Inbound"
+  access                      = "Allow"
+  protocol                    = "Tcp"
+  source_port_range           = "*"
+  destination_port_range      = "80"
+  source_address_prefix       = "*"
+  destination_address_prefix  = "*"
+  resource_group_name         = azurerm_resource_group.rg.name
+  network_security_group_name = azurerm_network_security_group.vm_nsg.name
+}
+
+# -----------------------------
+# ASG (for DB rules)
+# -----------------------------
+resource "azurerm_application_security_group" "app_asg" {
+  name                = "VM-App-NSG"
+  location            = azurerm_resource_group.rg.location
+  resource_group_name = azurerm_resource_group.rg.name
+}
+
+# -----------------------------
+# DB-NSG
+# -----------------------------
+resource "azurerm_network_security_group" "db_nsg" {
+  name                = "DB-NSG"
+  location            = azurerm_resource_group.rg.location
+  resource_group_name = azurerm_resource_group.rg.name
+}
+
+resource "azurerm_network_security_rule" "mysql" {
+  name     = "Allow-MySQL"
+  priority = 100
+
+  direction = "Inbound"
+  access    = "Allow"
+  protocol  = "Tcp"
+
+  source_port_range      = "*"
+  destination_port_range = "3306"
+
+  source_application_security_group_ids = [
+    azurerm_application_security_group.app_asg.id
+  ]
+
+  destination_address_prefix = "*"
+
+  resource_group_name         = azurerm_resource_group.rg.name
+  network_security_group_name = azurerm_network_security_group.db_nsg.name
+}
+
+resource "azurerm_network_security_rule" "postgres" {
+  name     = "Allow-PostgreSQL"
+  priority = 110
+
+  direction = "Inbound"
+  access    = "Allow"
+  protocol  = "Tcp"
+
+  source_port_range      = "*"
+  destination_port_range = "5432"
+
+  source_application_security_group_ids = [
+    azurerm_application_security_group.app_asg.id
+  ]
+
+  destination_address_prefix = "*"
+
+  resource_group_name         = azurerm_resource_group.rg.name
+  network_security_group_name = azurerm_network_security_group.db_nsg.name
+}
+
+# ✅ Attach DB-NSG to Private Subnet (IMPORTANT FIX)
+resource "azurerm_subnet_network_security_group_association" "db_assoc" {
+  subnet_id                 = azurerm_subnet.private.id
+  network_security_group_id = azurerm_network_security_group.db_nsg.id
+}
+
+# -----------------------------
+# Public IP
+# -----------------------------
+resource "azurerm_public_ip" "pip" {
+  name                = "MyAppVM-ip"
+  location            = azurerm_resource_group.rg.location
+  resource_group_name = azurerm_resource_group.rg.name
+  allocation_method   = "Static"
+}
+
+# -----------------------------
+# NIC
+# -----------------------------
+resource "azurerm_network_interface" "nic" {
+  name                = "myappvm-nic"
+  location            = azurerm_resource_group.rg.location
+  resource_group_name = azurerm_resource_group.rg.name
+
+  ip_configuration {
+    name                          = "internal"
+    subnet_id                     = azurerm_subnet.public.id
+    private_ip_address_allocation = "Dynamic"
+    public_ip_address_id          = azurerm_public_ip.pip.id
+  }
+}
+
+# Attach VM NSG
+resource "azurerm_network_interface_security_group_association" "vm_nsg_assoc" {
+  network_interface_id      = azurerm_network_interface.nic.id
+  network_security_group_id = azurerm_network_security_group.vm_nsg.id
+}
+
+# Attach ASG to NIC
+resource "azurerm_network_interface_application_security_group_association" "asg_assoc" {
+  network_interface_id          = azurerm_network_interface.nic.id
+  application_security_group_id = azurerm_application_security_group.app_asg.id
+}
+
+# -----------------------------
+# VM
+# -----------------------------
+resource "azurerm_linux_virtual_machine" "vm" {
+  name                = "MyAppVM"
+  resource_group_name = azurerm_resource_group.rg.name
+  location            = azurerm_resource_group.rg.location
+  size                =  "Standard_D2s_v3"
+
+  admin_username = "azadmin"
+  admin_password = "StrongPass@1234"
+
+  disable_password_authentication = false
+
+  network_interface_ids = [
+    azurerm_network_interface.nic.id
+  ]
+
+  os_disk {
+    caching              = "ReadWrite"
+    storage_account_type = "Standard_LRS"
+  }
+
+  source_image_reference {
+    publisher = "Canonical"
+    offer     = "0001-com-ubuntu-server-jammy"
+    sku       = "22_04-lts"
+    version   = "latest"
+  }
+}
+ 
+# -----------------------------
+# MySQL Flexible Server
+# -----------------------------
+resource "azurerm_mysql_flexible_server" "mysql" {
+  name                   = "myappmysql123"   # change if name already taken
+  resource_group_name    = azurerm_resource_group.rg.name
+  location               = azurerm_resource_group.rg.location
+
+  administrator_login    = "adminuser"
+  administrator_password = "AzurePass1234!"
+
+  sku_name = "B_Standard_B1ms"
+  version  = "8.0"
+
+  backup_retention_days = 7
+}
+
+# -----------------------------
+# Firewall — Allow Azure Services (VM access)
+# -----------------------------
+resource "azurerm_mysql_flexible_server_firewall_rule" "allow_azure" {
+  name                = "AllowAzureServices"
+  server_name         = azurerm_mysql_flexible_server.mysql.name
+  resource_group_name = azurerm_resource_group.rg.name
+
+  start_ip_address = "0.0.0.0"
+  end_ip_address   = "0.0.0.0"
+}
+
+# -----------------------------
+# Firewall — Allow Your IP
+# -----------------------------
+resource "azurerm_mysql_flexible_server_firewall_rule" "allow_client" {
+  name                = "AllowClientIP"
+  server_name         = azurerm_mysql_flexible_server.mysql.name
+  resource_group_name = azurerm_resource_group.rg.name
+
+  start_ip_address = "0.0.0.0"
+  end_ip_address   = "0.0.0.0"
+}
